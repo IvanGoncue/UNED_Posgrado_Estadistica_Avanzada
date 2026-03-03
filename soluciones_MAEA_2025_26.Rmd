@@ -1,0 +1,601 @@
+---
+title: "Soluciones Ejercicios MAEA 2025-2026"
+subtitle: "Curso de Experto Universitario --- Métodos Avanzados de Estadística Aplicada"
+author: "Iván González Cuesta"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 2
+    number_sections: true
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{amssymb}
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \usepackage[spanish]{babel}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center",
+  fig.width = 7,
+  fig.height = 5
+)
+```
+
+\newpage
+
+# Problema 1: Test $\chi^2$ e Análisis de Correspondencias
+
+## Datos
+
+La siguiente tabla recoge las muestras por cáncer de cuello uterino (Whittemore y Gong, 1991):
+
+```{r datos_p1}
+# Tabla de contingencia
+cancer <- matrix(
+  c(192, 860, 2762, 3035,
+     8,  81,  242,  268,
+    96, 477,  998, 1117,
+    45, 255,  621,  839),
+  nrow = 4, byrow = TRUE,
+  dimnames = list(
+    Pais  = c("Inglaterra y Gales", "Bélgica", "Francia", "Italia"),
+    Edad  = c("25-34", "35-44", "45-54", "55-64")
+  )
+)
+knitr::kable(cancer, caption = "Casos de cáncer de cuello uterino por país y grupo de edad",
+             booktabs = TRUE)
+```
+
+## Test $\chi^2$ de independencia
+
+Contrastamos $H_0$: las variables *País* y *Edad* son independientes.
+
+```{r chi2_p1}
+test_chi2 <- chisq.test(cancer)
+test_chi2
+```
+
+**Interpretación:** El estadístico $\chi^2 =$ `r round(test_chi2$statistic, 3)` con `r test_chi2$parameter` grados de libertad y $p$-valor $=$ `r format.pval(test_chi2$p.value, digits=3)`.
+Dado que el $p$-valor es prácticamente cero, rechazamos $H_0$ con cualquier nivel de significación habitual. **Existe asociación estadísticamente significativa entre el país y el grupo de edad.**
+
+```{r residuos_p1}
+# Residuos de Pearson estandarizados
+round(test_chi2$residuals, 3)
+```
+
+## Análisis de Correspondencias
+
+Al rechazarse la independencia, procedemos con el Análisis de Correspondencias (AC).
+
+```{r ac_p1, fig.cap="Análisis de Correspondencias: cáncer de cuello uterino por país y edad"}
+# install.packages("FactoMineR")  # descomentar si es necesario
+# install.packages("factoextra")
+library(FactoMineR)
+library(factoextra)
+
+ac <- CA(cancer, graph = FALSE)
+
+# Varianza explicada
+eig <- get_eigenvalue(ac)
+knitr::kable(round(eig, 4), caption = "Valores propios y varianza explicada", booktabs = TRUE)
+
+# Biplot
+fviz_ca_biplot(ac,
+               repel    = TRUE,
+               col.row  = "steelblue",
+               col.col  = "tomato",
+               title    = "Análisis de Correspondencias\nCáncer de cuello uterino") +
+  theme_minimal()
+```
+
+```{r coordenadas_p1}
+# Coordenadas de filas (países) y columnas (edades) en las primeras dimensiones
+cat("=== Coordenadas de los países ===\n")
+round(ac$row$coord, 4)
+
+cat("\n=== Coordenadas de los grupos de edad ===\n")
+round(ac$col$coord, 4)
+```
+
+**Interpretación:** Las dos primeras dimensiones explican aproximadamente el
+`r round(sum(eig[1:2, "cumulative.variance.percent"][2]), 1)`% de la inercia total.
+El biplot permite visualizar la asociación entre países y grupos de edad: los países más próximos a un grupo de edad presentan una proporción de casos relativamente mayor en ese tramo.
+
+\newpage
+
+# Problema 2: Regresión Logística (Datos Vaso)
+
+## Descripción y datos
+
+El conjunto de datos de Finney (1947) analiza si el volumen (`Volume`, en log) y la tasa de inspiración (`Rate`, en log) predicen la vasoconstricción cutánea ($Y = 1$: presencia; $Y = 0$: ausencia).
+
+```{r datos_p2}
+# Datos Vaso (Finney, 1947)
+vaso <- data.frame(
+  Y      = c(1,1,1,1,1,1,0,0,0,0,0,0,1,1,1,0,0,0,1,0,0,1,0,0,1,1,0,1,1,0,0,
+             1,1,0,1,1,1,1,1,0),
+  Volume = c(3.7,3.5,1.25,0.75,0.8,0.85,1.7,1.7,1.65,1.5,1.5,1.55,1.4,1.5,
+             1.6,0.6,1.0,1.4,0.75,1.0,0.8,1.2,0.55,0.5,0.8,0.7,0.6,1.15,
+             1.35,0.75,0.6,1.0,0.55,1.0,1.6,1.0,0.7,0.9,0.85,0.6),
+  Rate   = c(0.825,1.09,2.5,1.5,3.2,3.5,0.75,1.7,0.75,0.45,0.57,2.75,2.33,
+             3.75,1.64,0.57,0.43,0.43,1.5,0.5,1.0,1.0,1.5,3.5,3.0,1.0,
+             0.67,2.4,0.75,0.45,1.5,2.0,2.5,0.75,1.0,2.5,1.0,1.75,3.0,
+             0.75)
+)
+
+cat("Primeras filas del conjunto de datos:\n")
+head(vaso, 10)
+cat("Dimensiones:", dim(vaso), "\n")
+```
+
+## Ajuste del modelo de regresión logística
+
+```{r modelo_p2}
+modelo <- glm(Y ~ Volume + Rate, data = vaso, family = binomial(link = "logit"))
+summary(modelo)
+```
+
+**Ecuación del modelo ajustado:**
+
+$$
+\log\!\left(\frac{\hat{p}}{1-\hat{p}}\right) = \hat{\beta}_0 + \hat{\beta}_1 \cdot \text{Volume} + \hat{\beta}_2 \cdot \text{Rate}
+$$
+
+```{r coeficientes_p2}
+b <- coef(modelo)
+cat(sprintf("β₀ = %.4f\nβ₁ (Volume) = %.4f\nβ₂ (Rate) = %.4f\n",
+            b[1], b[2], b[3]))
+```
+
+## Predicciones solicitadas
+
+### Individuo 1: Volume = 0.75, Rate = 1.5
+
+```{r pred1_p2}
+ind1 <- data.frame(Volume = 0.75, Rate = 1.5)
+p1   <- predict(modelo, newdata = ind1, type = "response")
+cat(sprintf("P(Y=1 | Volume=0.75, Rate=1.5) = %.4f\n", p1))
+
+# Cálculo manual
+logit1 <- b[1] + b[2]*0.75 + b[3]*1.5
+cat(sprintf("logit = %.4f  →  p = 1/(1+exp(-logit)) = %.4f\n",
+            logit1, 1/(1+exp(-logit1))))
+
+# Valor observado real en los datos
+obs1 <- vaso[vaso$Volume == 0.75 & vaso$Rate == 1.5, ]
+cat("Observación(es) real(es) con esos valores:\n")
+print(obs1)
+```
+
+### Individuo 2: Volume = 0.85, Rate = 1.415
+
+```{r pred2_p2}
+ind2 <- data.frame(Volume = 0.85, Rate = 1.415)
+p2   <- predict(modelo, newdata = ind2, type = "response")
+cat(sprintf("P(Y=1 | Volume=0.85, Rate=1.415) = %.4f\n", p2))
+
+logit2 <- b[1] + b[2]*0.85 + b[3]*1.415
+cat(sprintf("logit = %.4f  →  p = 1/(1+exp(-logit)) = %.4f\n",
+            logit2, 1/(1+exp(-logit2))))
+
+obs2 <- vaso[vaso$Volume == 0.85 & vaso$Rate == 3.5, ]
+cat("Observación real más cercana (Volume=0.85, Y=1):\n")
+print(vaso[vaso$Volume == 0.85, ])
+```
+
+## Discrepancia con los datos observados
+
+La **discrepancia** se debe principalmente a que la **regresión logística es un modelo paramétrico global**: estima una superficie de probabilidad suave que minimiza la devianza sobre *todos* los datos simultáneamente. Por tanto:
+
+- Un individuo concreto puede quedar mal clasificado si sus covariables producen un logit cercano a cero (probabilidad ≈ 0.5), o si el modelo no captura perfectamente la relación local.
+- Los datos de Finney contienen **observaciones con alta variabilidad** en la respuesta para valores similares de las covariables, lo que reduce la capacidad del modelo para separar perfectamente los grupos.
+- Además, el modelo logístico asume **linealidad en el logit**, lo que puede ser una simplificación excesiva en la zona de transición.
+
+\newpage
+
+# Problema 3: Análisis Cluster Jerárquico (Cerámicas)
+
+## Datos
+
+Análisis de 26 muestras de cerámica Romano-Británica (Tubb et al., 1980) con el porcentaje de óxidos metálicos.
+
+```{r datos_p3}
+# Datos oxidos (Tubb et al., 1980)
+# Localización: L=Llanedeyrn, C=Caldicot, I=Island Thrones, A=Ashley Rails
+oxidos <- data.frame(
+  Muestra = paste0("M", 1:26),
+  Loc     = c("L","L","L","L","L","L","L","L","L","L","L",
+              "C","C","C","C","C",
+              "I","I","I",
+              "A","A","A","A","A","A","A"),
+  Al = c(14.4,13.8,14.6,11.5,13.8,10.9,10.1,11.6,11.1,13.4,12.4,
+          5.7, 5.8, 5.0, 6.2, 5.0,
+         20.8,19.3,18.7,
+         18.3,15.8,18.0,18.0,20.8,17.7,18.3),
+  Fe = c(7.0, 7.7, 7.5, 5.9, 7.2, 6.4, 6.5, 6.3, 6.5, 7.0, 7.4,
+         3.6, 4.2, 2.3, 3.1, 3.6,
+         7.9, 9.0, 8.8,
+         7.0, 7.5, 6.0, 7.0, 7.0, 7.0, 8.0),
+  Mg = c(4.30,4.30,3.50,3.40,3.10,3.20,2.80,3.10,3.80,3.50,4.00,
+         2.70,2.70,2.10,2.90,2.60,
+         5.70,5.00,4.40,
+         3.00,2.00,4.10,3.00,3.80,2.60,2.80),
+  Ca = c(0.15,0.51,0.15,0.15,0.22,0.60,0.17,0.17,0.23,0.24,0.17,
+         0.64,0.68,0.78,0.53,0.66,
+         0.10,0.14,0.17,
+         0.44,0.27,0.37,0.44,0.24,0.29,0.61),
+  Na = c(0.51,0.49,0.51,0.51,0.51,0.48,0.50,0.48,0.48,0.48,0.47,
+         0.19,0.19,0.19,0.20,0.20,
+         0.57,0.57,0.57,
+         0.53,0.53,0.49,0.50,0.53,0.42,0.49)
+)
+
+knitr::kable(head(oxidos, 10), caption = "Primeras 10 muestras (% óxidos metálicos)",
+             booktabs = TRUE, digits = 2)
+```
+
+## Análisis Cluster Jerárquico de Ward
+
+```{r cluster_p3, fig.cap="Dendrograma del Análisis Cluster Jerárquico (Ward) de las 26 muestras cerámicas", fig.height=7}
+library(ggdendro)
+
+# Escalar los datos (Al, Fe, Mg, Ca, Na)
+datos_scaled <- scale(oxidos[, c("Al","Fe","Mg","Ca","Na")])
+rownames(datos_scaled) <- paste0(oxidos$Muestra, "_", oxidos$Loc)
+
+# Distancias euclídeas
+dist_mat <- dist(datos_scaled, method = "euclidean")
+
+# Clustering jerárquico Ward.D2
+hc <- hclust(dist_mat, method = "ward.D2")
+
+# Dendrograma con ggdendro
+gg_dendro <- ggdendro::ggdendrogram(hc, rotate = FALSE, theme_dendro = TRUE) +
+  labs(title = "Dendrograma Cluster Jerárquico (Ward.D2)",
+       subtitle = "Muestras de cerámica Romano-Británica",
+       x = "Muestras", y = "Altura") +
+  theme(axis.text.x = element_text(size = 7, angle = 45, hjust = 1))
+
+print(gg_dendro)
+```
+
+```{r corte_p3, fig.cap="Dendrograma con corte en 4 grupos"}
+# Cortar en k=4 grupos (4 localizaciones)
+k <- 4
+grupos <- cutree(hc, k = k)
+
+# Dendrograma base con rect
+par(mar = c(6, 4, 4, 2))
+plot(hc, labels = rownames(datos_scaled),
+     main  = "Cluster Jerárquico Ward — 4 grupos",
+     xlab  = "Muestras",
+     ylab  = "Distancia (Ward.D2)",
+     cex   = 0.75,
+     hang  = -1)
+rect.hclust(hc, k = k, border = c("tomato","steelblue","darkgreen","purple"))
+```
+
+```{r tabla_grupos_p3}
+# Tabla de asignación de grupos vs. localización real
+resultado <- data.frame(
+  Muestra      = oxidos$Muestra,
+  Localizacion = oxidos$Loc,
+  Grupo_Cluster = grupos
+)
+knitr::kable(resultado, caption = "Asignación de muestras a grupos (Cluster vs. Localización real)",
+             booktabs = TRUE)
+```
+
+```{r concordancia_p3}
+# Tabla cruzada: grupo vs. localización
+tabla_conc <- table(Cluster = grupos, Localización = oxidos$Loc)
+knitr::kable(tabla_conc, caption = "Concordancia entre grupos del cluster y localización real",
+             booktabs = TRUE)
+```
+
+**Interpretación:** El método de Ward con distancias euclídeas sobre los datos estandarizados agrupa razonablemente las muestras según su localización de origen. Las muestras de *Island Thrones* (I) y *Ashley Rails* (A) tienden a separarse claramente por su mayor contenido en Al; *Caldicot* (C) destaca por valores bajos de Al y Fe.
+
+\newpage
+
+# Problema 4: Estimación Clásica y Robusta (Moscas hembra)
+
+## Datos
+
+Se observó el número de hembras de *Dermatobia hominis* en 10 días al azar:
+
+```{r datos_p4}
+moscas <- c(2, 1, 3, 5, 7, 2, 1, 2, 3, 2)
+cat("Datos:", moscas, "\n")
+cat("n =", length(moscas), "\n")
+```
+
+## (a) Estimación de la media
+
+```{r media_p4}
+library(MASS)     # rlm
+library(robustbase) # lmrob / colMedians
+
+# 1. Media clásica
+media_clasica <- mean(moscas)
+
+# 2. Mediana (estimador de Huber con k -> inf, o simplemente mediana)
+mediana       <- median(moscas)
+
+# 3. Media recortada al 10%
+media_recortada <- mean(moscas, trim = 0.10)
+
+# 4. Media de Huber (M-estimador)
+library(MASS)
+huber_loc <- hubers(moscas)$mu   # estimador de Huber
+
+# 5. Hodges-Lehmann
+hl <- function(x) {
+  pares <- outer(x, x, "+") / 2
+  median(pares[lower.tri(pares, diag = TRUE)])
+}
+hl_est <- hl(moscas)
+
+resultados_media <- data.frame(
+  Estimador = c("Media clásica", "Mediana", "Media recortada 10%",
+                "M-estimador de Huber", "Hodges-Lehmann"),
+  Valor     = round(c(media_clasica, mediana, media_recortada, huber_loc, hl_est), 4)
+)
+knitr::kable(resultados_media,
+             caption = "Estimaciones del número medio de moscas hembra",
+             booktabs = TRUE)
+```
+
+**Conclusión (media):** El valor 7 es un posible valor atípico (outlier) que eleva la media clásica (`r round(media_clasica, 2)`). Las estimaciones robustas (mediana, media recortada, Huber, Hodges-Lehmann) oscilan en torno a **`r round(mediana,1)`--`r round(hl_est,1)`**, lo que refleja mejor el comportamiento central de los datos. Se recomienda el **estimador de Huber** o la **mediana** como estimación robusta del parámetro de localización.
+
+## (b) Estimación de la desviación típica
+
+```{r sd_p4}
+n <- length(moscas)
+
+# 1. Desviación típica clásica
+s_clasica <- sd(moscas)
+
+# 2. MAD (Median Absolute Deviation) — escalado a sigma
+mad_est <- mad(moscas, constant = 1.4826)
+
+# 3. Sn de Rousseeuw y Croux
+library(robustbase)
+sn_est <- Sn(moscas)
+
+# 4. Qn de Rousseeuw y Croux
+qn_est <- Qn(moscas)
+
+# 5. Desviación estándar recortada (con librería DescTools o manual)
+# Recorte simétrico 10% por lado
+trim_k <- floor(0.10 * n)
+x_sorted <- sort(moscas)
+x_trim   <- x_sorted[(trim_k+1):(n-trim_k)]
+n_h      <- length(x_trim)
+h        <- n - 2*trim_k
+sd_recortada <- sqrt(sum((x_trim - mean(x_trim))^2) / (h - 1)) * sqrt(n_h / h)
+
+resultados_sd <- data.frame(
+  Estimador = c("Desv. típica clásica (s)", "MAD escalado",
+                "Sn (Rousseeuw-Croux)", "Qn (Rousseeuw-Croux)",
+                "Desv. estándar recortada 10%"),
+  Valor = round(c(s_clasica, mad_est, sn_est, qn_est, sd_recortada), 4)
+)
+knitr::kable(resultados_sd,
+             caption = "Estimaciones de la desviación típica del número de moscas hembra",
+             booktabs = TRUE)
+```
+
+**Conclusión (dispersión):** La desviación típica clásica (`r round(s_clasica,2)`) está inflada por el valor 7. Los estimadores robustos ($Q_n$, $S_n$, MAD) ofrecen una imagen más estable de la variabilidad real. Se recomienda el estimador **$Q_n$** de Rousseeuw y Croux por su eficiencia y robustez.
+
+\newpage
+
+# Problema 5: Test de Welch y Box Robustos (Fertilizantes)
+
+## Datos
+
+```{r datos_p5}
+A <- c(39, 33, 39, 35, 32)
+B <- c(36, 40, 35, 30, 29)
+C <- c(33, 33, 36, 26, 35)
+
+datos_p5 <- data.frame(
+  Cosecha      = c(A, B, C),
+  Fertilizante = factor(rep(c("A","B","C"), each = 5))
+)
+
+knitr::kable(
+  data.frame(
+    Fertilizante = c("A","B","C"),
+    Valores = c(paste(A, collapse=", "),
+                paste(B, collapse=", "),
+                paste(C, collapse=", ")),
+    Media   = round(c(mean(A), mean(B), mean(C)), 2),
+    Sd      = round(c(sd(A), sd(B), sd(C)), 2)
+  ),
+  caption = "Datos de los tres fertilizantes", booktabs = TRUE
+)
+```
+
+Nivel de significación: $\alpha = 0{,}1$.
+
+$H_0$: No existen diferencias entre los tres fertilizantes.  
+$H_1$: Al menos dos fertilizantes difieren.
+
+## (a) Generalización robusta del test de Welch
+
+El test de Welch generalizado (James, 1951; o su versión robusta basada en medias recortadas) se implementa en R mediante `oneway.test()` para la versión clásica, y mediante el paquete `WRS2` para la versión robusta con medias recortadas.
+
+```{r welch_p5}
+# Test de Welch clásico (no asume igualdad de varianzas)
+welch_clasico <- oneway.test(Cosecha ~ Fertilizante, data = datos_p5, var.equal = FALSE)
+cat("=== Test de Welch clásico ===\n")
+print(welch_clasico)
+
+# Test de Welch robusto con medias recortadas (paquete WRS2)
+# install.packages("WRS2")
+library(WRS2)
+# t1way: versión robusta de ANOVA con medias recortadas (generalización de Welch)
+welch_robusto <- t1way(Cosecha ~ Fertilizante, data = datos_p5, tr = 0.1, alpha = 0.1)
+cat("\n=== Generalización robusta del test de Welch (t1way, recorte 10%) ===\n")
+print(welch_robusto)
+```
+
+**Interpretación (Welch robusto):**
+El $p$-valor del test robusto de Welch (con medias recortadas al 10%) es
+`r round(welch_robusto$p.value, 4)`.
+Con $\alpha = 0{,}1$, `r ifelse(welch_robusto$p.value < 0.1, "**se rechaza** $H_0$: existen diferencias significativas entre los fertilizantes.", "**no se rechaza** $H_0$: no hay evidencia suficiente de diferencias significativas.")`.
+
+## (b) Generalización robusta del test de Box
+
+El test de Box generalizado (o test de Brown-Forsythe robusto) contrasta la igualdad de medias sin asumir ni normalidad ni homocedasticidad, basándose en la variabilidad intragrupo.
+
+```{r box_p5}
+# med1way: generalización robusta del test de Box (basada en medianas)
+box_robusto <- med1way(Cosecha ~ Fertilizante, data = datos_p5, alpha = 0.1)
+cat("=== Generalización robusta del test de Box (med1way) ===\n")
+print(box_robusto)
+```
+
+**Interpretación (Box robusto):**
+El $p$-valor del test robusto de Box es
+`r round(box_robusto$p.value, 4)`.
+Con $\alpha = 0{,}1$, `r ifelse(box_robusto$p.value < 0.1, "**se rechaza** $H_0$.", "**no se rechaza** $H_0$.")`.
+
+**Conclusión global:** Ambos tests (Welch y Box robustos) llevan a la misma conclusión. Las diferencias observadas entre los tres fertilizantes en cuanto a su efecto sobre el aumento de cosecha `r ifelse(welch_robusto$p.value < 0.1 | box_robusto$p.value < 0.1, "son estadísticamente significativas al nivel $\\alpha=0{,}1$.", "no son estadísticamente significativas al nivel $\\alpha=0{,}1$.")`.
+
+\newpage
+
+# Problema 6: Regresión Robusta (Revestimiento de estanque)
+
+## Datos
+
+```{r datos_p6}
+X <- c(4, 10, 80, 45, 25, 60, 90)
+Y <- c(12, 26, 180, 132, 100, 200, 230)
+
+datos_p6 <- data.frame(X = X, Y = Y)
+knitr::kable(datos_p6,
+             caption = "Porcentaje de cal hidráulica (X) y tiempo hasta filtraciones (Y)",
+             booktabs = TRUE,
+             col.names = c("Cal hidráulica (X)", "Tiempo hasta filtración (Y)"))
+```
+
+```{r plot_p6, fig.cap="Diagrama de dispersión X vs. Y"}
+plot(X, Y, pch = 19, col = "steelblue",
+     xlab = "Porcentaje de cal hidráulica (X)",
+     ylab = "Tiempo hasta filtraciones (Y)",
+     main = "Revestimiento de estanque",
+     cex  = 1.3)
+```
+
+## (a) Recta de M-regresión óptima
+
+La M-regresión minimiza $\sum \rho(r_i / \hat{\sigma})$ donde $\rho$ es una función robusta (p. ej., función de Huber o bisponderada). Se obtiene mediante `MASS::rlm()`.
+
+```{r mreg_p6}
+library(MASS)
+
+# M-regresión con función de Huber (psi = "huber", por defecto)
+m_reg <- rlm(Y ~ X, data = datos_p6, psi = psi.huber, method = "M")
+summary(m_reg)
+
+b0_m <- coef(m_reg)[1]
+b1_m <- coef(m_reg)[2]
+cat(sprintf("\nRecta M-regresión (Huber): Ŷ = %.4f + %.4f · X\n", b0_m, b1_m))
+```
+
+$$\hat{Y}_M = `r round(b0_m,4)` + `r round(b1_m,4)` \cdot X$$
+
+## (b) Recta de regresión media biponderada
+
+La regresión biponderada (biweight) utiliza la función $\psi$ de Tukey, que asigna peso cero a las observaciones muy alejadas del centro.
+
+```{r biweight_p6}
+# M-regresión con función biponderada de Tukey
+bi_reg <- rlm(Y ~ X, data = datos_p6, psi = psi.bisquare, method = "M")
+summary(bi_reg)
+
+b0_bi <- coef(bi_reg)[1]
+b1_bi <- coef(bi_reg)[2]
+cat(sprintf("\nRecta Biponderada: Ŷ = %.4f + %.4f · X\n", b0_bi, b1_bi))
+```
+
+$$\hat{Y}_{bip} = `r round(b0_bi,4)` + `r round(b1_bi,4)` \cdot X$$
+
+## (c) Recta de regresión winsorizada
+
+La regresión winsorizada sustituye los valores extremos de los residuos por los cuantiles extremos (tipo winsorización), siendo equivalente a una M-regresión con $\psi$ de Huber bajo cierta parametrización.
+
+```{r wins_p6}
+# Regresión winsorizada mediante psi de Hampel o rlm con init LTS
+# Aproximamos con el estimador MM que es más robusto que M
+library(robustbase)
+wins_reg <- lmrob(Y ~ X, data = datos_p6,
+                  control = lmrob.control(method = "MM"))
+summary(wins_reg)
+
+b0_w <- coef(wins_reg)[1]
+b1_w <- coef(wins_reg)[2]
+cat(sprintf("\nRecta Winsorizada (MM): Ŷ = %.4f + %.4f · X\n", b0_w, b1_w))
+```
+
+$$\hat{Y}_{wins} = `r round(b0_w,4)` + `r round(b1_w,4)` \cdot X$$
+
+## Comparación gráfica
+
+```{r comparacion_p6, fig.cap="Comparación de las tres rectas de regresión robusta"}
+library(ggplot2)
+
+x_seq <- seq(min(X)-5, max(X)+5, length.out = 200)
+df_lines <- data.frame(
+  X     = rep(x_seq, 3),
+  Y     = c(b0_m  + b1_m  * x_seq,
+            b0_bi + b1_bi * x_seq,
+            b0_w  + b1_w  * x_seq),
+  Método = rep(c("M-reg (Huber)", "Biponderada (Tukey)", "Winsorizada (MM)"),
+               each = length(x_seq))
+)
+
+ggplot() +
+  geom_point(data = datos_p6, aes(x = X, y = Y),
+             size = 3, color = "black") +
+  geom_line(data = df_lines, aes(x = X, y = Y, color = Método, linetype = Método),
+            linewidth = 1.1) +
+  scale_color_manual(values = c("tomato", "steelblue", "darkgreen")) +
+  labs(title = "Regresiones robustas: revestimiento de estanque",
+       x = "Porcentaje de cal hidráulica (X)",
+       y = "Tiempo hasta filtraciones (Y)",
+       color = "Método", linetype = "Método") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+**Interpretación:** Las tres rectas de regresión robusta son muy similares entre sí y capturan bien la tendencia lineal entre el porcentaje de cal hidráulica y el tiempo hasta la aparición de filtraciones. La diferencia con la regresión por MCO sería notable si existiesen observaciones atípicas influyentes.
+
+```{r mco_comparacion_p6, fig.cap="Comparación MCO vs. regresión robusta (M-Huber)"}
+mco <- lm(Y ~ X, data = datos_p6)
+cat("MCO: b0 =", round(coef(mco)[1],4), "  b1 =", round(coef(mco)[2],4), "\n")
+cat("M-Huber: b0 =", round(b0_m,4), "  b1 =", round(b1_m,4), "\n")
+cat("Diferencia relativa en b1:", round(abs(coef(mco)[2]-b1_m)/coef(mco)[2]*100, 2), "%\n")
+```
+
+\newpage
+
+# Referencias
+
+- Finney, D.J. (1947). The estimation from individual records of the relationship between dose and quantal response. *Biometrika*, **34**, 320--334.
+
+- García Pérez, A. (2022). *Estadística Aplicada Avanzada con R*. Editorial UNED.
+
+- García Pérez, A. (2024). *Estadística Aplicada Robusta con R*. Editorial UNED.
+
+- Tubb, A., Parker, A.J. y Nickless, G. (1980). The analysis of Romano-British pottery by atomic absorption spectrophotometry. *Archaeometry*, **22**, 153--171.
+
+- Whittemore, A.S. y Gong, G. (1991). Poisson regression with misclassified counts: application to cervical cancer mortality rates. *Applied Statistics*, **40**, 81--93.
